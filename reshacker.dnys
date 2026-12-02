@@ -1,0 +1,157 @@
+# Edit version info and icon of an EXE using Resource Hacker CLI
+# Usage: reshacker.dnys /absolute/path/to/inputfile.ini
+
+require "auto";
+require "array";
+require "fileio";
+require "ini";
+require "strings";
+
+global szResHackerPath string;
+global szIniPath string;
+global szIniTarget string;
+global szIniCompanyName string;
+global szIniLegalCopyright string;
+global szIniFileDescription string;
+global szIniProductName string;
+global szIniProductVersion string;
+global szIniIcon string;
+global bObjectExists bool;
+
+function get_reshacker_path string()
+{
+	local output string;
+	local curline string;
+	local strpos int;
+	local respath string;
+	
+	result "";
+	
+	array arrRegistryKeys string 2 (
+		"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+		"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+	);
+	
+	set respath <= "";
+
+	for (k, 0, %arrRegistryKeys.length, -inc) {
+		if (%respath, -eq, "") {
+			sys {reg query %arrRegistryKeys[%k] /s /f "Resource Hacker"} output;
+
+			s_tokenize "%output" "%CR%LF" tokLines;
+
+			for (i, 0, %tokLines.count, -inc) {
+				set curline <= "%tokLines[%i]";
+				
+				s_rtrim curline;
+				s_ltrim curline;
+				s_replace curline "    " " "; 
+				
+				s_find "%curline" "InstallLocation" strpos;
+				if (%strpos, -gr, -1) {
+					+= strpos 23;
+					
+					s_substr "%curline" %strpos -1 respath;
+					
+					result "%respath";
+				};
+			};
+
+			s_cleartokens tokLines;
+		};
+	};
+	
+	array_free arrRegistryKeys;
+};
+
+function read_ini_file void()
+{
+    ini_read "%argv[1]" "Meta" "Path" szIniPath;
+    ini_read "%argv[1]" "Meta" "Target" szIniTarget;
+    ini_read "%argv[1]" "Version" "CompanyName" szIniCompanyName;
+    ini_read "%argv[1]" "Version" "LegalCopyright" szIniLegalCopyright;
+    ini_read "%argv[1]" "Version" "FileDescription" szIniFileDescription;
+    ini_read "%argv[1]" "Version" "ProductName" szIniProductName;
+    ini_read "%argv[1]" "Version" "ProductVersion" szIniProductVersion;
+    ini_read "%argv[1]" "Icon" "Icon" szIniIcon;
+};
+
+function create_rc_file void()
+{
+    local exists bool;
+	local hfile int;
+    
+    fexists "%szIniPath/versioninfo.rc" exists;
+    if (%exists, -eq, true) {
+        fremove "%szIniPath/versioninfo.rc" void;
+    };
+	
+	fopen "%szIniPath/versioninfo.rc" false hfile;
+	if (%hfile, -nt, %FIO_INVALID_HANDLE) {
+		fwriteline %hfile {1 VERSIONINFO};
+		fwriteline %hfile {FILEVERSION 1,0,0,0};
+		fwriteline %hfile {PRODUCTVERSION 1,0,0,0};
+		fwriteline %hfile {FILEOS 0x40004};
+		fwriteline %hfile {FILETYPE 0x1};
+		fwriteline %hfile "{";
+		fwriteline %hfile {BLOCK "StringFileInfo"};
+		fwriteline %hfile "{";
+		fwriteline %hfile {BLOCK "040904B0"};
+        fwriteline %hfile "{";
+        fwriteline %hfile {VALUE "CompanyName", "%szIniCompanyName"};
+        fwriteline %hfile {VALUE "LegalCopyright", "%szIniLegalCopyright"};
+        fwriteline %hfile {VALUE "FileDescription", "%szIniFileDescription"};
+		fwriteline %hfile {VALUE "ProductName", "%szIniProductName"};
+		fwriteline %hfile {VALUE "ProductVersion", "%szIniProductVersion"};
+		fwriteline %hfile {VALUE "FileVersion", "%szIniProductVersion"};
+		fwriteline %hfile {VALUE "InternalName", "%szIniTarget"};
+		fwriteline %hfile {VALUE "OriginalFilename", "%szIniTarget"};
+		fwriteline %hfile "}";
+		fwriteline %hfile "}";
+		fwriteline %hfile {BLOCK "VarFileInfo"};
+		fwriteline %hfile "{";
+        fwriteline %hfile {VALUE "Translation", 0x0409 0x04B0  };
+		fwriteline %hfile "}";
+		fwriteline %hfile "}";
+
+		fclose %hfile;
+	};
+};
+
+call get_reshacker_path() => szResHackerPath;
+if ("%szResHackerPath", -eq, "") {
+    print "Error: Resource Hacker not found on your system!";
+    exit;
+};
+
+print "Reading input...";
+call read_ini_file() => void;
+
+dexists "%szIniPath" bObjectExists;
+if (%bObjectExists, -nt, true) {
+	print "Error: Folder %szIniPath does not exist!";
+    exit;
+};
+
+fexists "%szIniPath\%szIniTarget" bObjectExists;
+if (%bObjectExists, -nt, true) {
+	print "Error: File %szIniPath\%szIniTarget does not exist!";
+    exit;
+};
+
+print "Creating artifacts...";
+call create_rc_file() => void;
+sys {start "" /wait "%szResHackerPath\ResourceHacker.exe" -open "%szIniPath\versioninfo.rc" -save "%szIniPath\versioninfo.res" -action compile} void;
+
+print "Modifying executable...";
+
+sys {start "" /wait "%szResHackerPath\ResourceHacker.exe" -open "%szIniPath\%szIniTarget" -save "%szIniPath\%szIniTarget" -action delete -mask VERSIONINFO,1,1031} void;
+sys {start "" /wait "%szResHackerPath\ResourceHacker.exe" -open "%szIniPath\%szIniTarget" -save "%szIniPath\%szIniTarget" -action addoverwrite -res "%szIniPath\versioninfo.res" -mask VERSIONINFO,1,1033} void;
+sys {start "" /wait "%szResHackerPath\ResourceHacker.exe" -open "%szIniPath\%szIniTarget" -save "%szIniPath\%szIniTarget" -action addoverwrite -res "%szIniPath\%szIniIcon" -mask ICONGROUP,3000,1033} void;
+
+print "Cleaning up...";
+
+fremove "%szIniPath/versioninfo.res" void;
+fremove "%szIniPath/versioninfo.rc" void;
+
+print "Done.";
