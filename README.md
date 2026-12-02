@@ -94,6 +94,14 @@ Demonstration of recursive function calls
 
 Reset docker WSL data in order to regain disk space
 
+### reshacker.dnys
+
+Edit version information and set custom icon of an EXE using Resource Hacker CLI
+
+### sfxmaker.dnys
+
+Bundle multiple scripts, including possible assets, into an SFX executable via IExpress CLI
+
 ### speech.dnys
 
 Convenience class for the Speech API
